@@ -109,43 +109,54 @@ enum CardRenderer {
         guard let data = image?.pngData() else { return nil }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name + ".png")
         do { try data.write(to: url, options: .atomic) } catch { return nil }
-        return ShareFile(url: url)
+        return ShareFile(url: url, image: image)
     }
 }
 
-/// Рисует карточку в PNG только по нажатию и открывает системное меню.
+/// Карточка для шаринга: PNG готовится, когда кнопка появляется на экране.
 struct ShareCardButton<Card: View>: View {
     let title: String
+    /// Данные карточки: при их изменении картинка рисуется заново.
+    let key: AnyHashable
     let card: Card
     @Environment(\.colorScheme) private var scheme
     @Environment(\.duneAccent) private var accent
     @State private var file: ShareFile?
 
     var body: some View {
-        Button {
-            file = CardRenderer.file(CardRenderer.image(card, scheme: scheme, accent: accent), name: "DuneLift")
-        } label: {
-            Label(title, systemImage: "square.and.arrow.up")
-        }
-        .duneSheet(item: $file) { ShareSheet(url: $0.url) }
+        ShareFileLink(title: title, file: file)
+            .task(id: [key, AnyHashable(scheme)]) {
+                file = CardRenderer.file(CardRenderer.image(card, scheme: scheme, accent: accent), name: "DuneLift-\(UUID().uuidString.prefix(6))")
+            }
     }
+}
+
+/// ShareLink, пока файла нет, показывает неактивную кнопку того же вида.
+struct ShareFileLink: View {
+    let title: String
+    let file: ShareFile?
+    var body: some View {
+        if let file {
+            ShareLink(item: file.url, preview: SharePreview("DuneLift", image: file.preview)) { label }
+        } else {
+            Button {} label: { label }.disabled(true)
+        }
+    }
+    private var label: some View { Label(title, systemImage: "square.and.arrow.up") }
 }
 
 struct ShareFile: Identifiable {
     let url: URL
+    var image: UIImage?
     var id: URL { url }
+    var preview: Image { image.map(Image.init(uiImage:)) ?? Image(systemName: "photo") }
 }
 
-/// Системное меню «Поделиться».
+/// Системное меню для файлов, которые создаются по нажатию (JSON и CSV).
 struct ShareSheet: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let c = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        // Запись прямо в Фото требует NSPhotoLibraryAddUsageDescription; без этого ключа система завершает приложение.
-        if Bundle.main.object(forInfoDictionaryKey: "NSPhotoLibraryAddUsageDescription") == nil {
-            c.excludedActivityTypes = [.saveToCameraRoll]
-        }
-        return c
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

@@ -79,7 +79,7 @@ struct WorkoutDetailView: View {
                 }
                 .duneCard()
             }
-            ShareCardButton(title: "Поделиться картинкой",
+            ShareCardButton(title: "Поделиться картинкой", key: r,
                             card: WorkoutShareCard(summary: SessionSummary(record: r, previous: nil, prs: index.snapshot.prs.filter { $0.sessionID == r.id }), unit: unit))
                 .buttonStyle(DuneSecondaryButton())
         }

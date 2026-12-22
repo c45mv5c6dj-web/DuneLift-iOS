@@ -83,7 +83,7 @@ final class SessionController {
         guard !models.isEmpty else { return }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(800))
-            for m in models { context.delete(m) }
+            for m in models where !m.isDeleted && m.modelContext != nil { context.delete(m) }
             save()
         }
     }
@@ -411,7 +411,6 @@ final class SessionController {
     func finish() async {
         guard let w = active else { return }
         rest.stop()
-        dropUnfinished(w)
         w.endedAt = .now
         await reindex()
         guard let record = index.snapshot.byID[w.uid] else { return }
@@ -422,22 +421,26 @@ final class SessionController {
         }
         summary = SessionSummary(record: record, previous: previous, prs: index.snapshot.prs.filter { $0.sessionID == record.id })
         active = nil
+        dropUnfinished(w)
     }
 
+    /// Чистит неотмеченные подходы уже после смены экрана: таблица не должна меняться, пока её убирают.
+    /// В индекс они не попадают в любом случае.
     private func dropUnfinished(_ w: Workout) {
-        var gone: [any PersistentModel] = []
-        for e in w.exercises {
-            let open = e.sets.filter { !$0.isCompleted }
-            guard !open.isEmpty else { continue }
-            e.sets.removeAll { !$0.isCompleted }
-            gone += open as [any PersistentModel]
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !w.isDeleted, w.modelContext != nil else { return }
+            for e in w.exercises {
+                let open = e.sets.filter { !$0.isCompleted }
+                e.sets.removeAll { !$0.isCompleted }
+                for s in open { context.delete(s) }
+            }
+            let empty = w.exercises.filter(\.sets.isEmpty)
+            w.exercises.removeAll(where: \.sets.isEmpty)
+            for e in empty { context.delete(e) }
+            normalize(w)
+            save()
         }
-        let empty = w.exercises.filter(\.sets.isEmpty)
-        w.exercises.removeAll(where: \.sets.isEmpty)
-        gone += empty as [any PersistentModel]
-        normalize(w)
-        save()
-        retire(gone)
     }
 
     func closeSummary() {
@@ -494,8 +497,8 @@ final class SessionController {
     }
 
     func finishEditing(_ w: Workout) async {
-        dropUnfinished(w)
         await reindex()
+        dropUnfinished(w)
     }
 
     @discardableResult

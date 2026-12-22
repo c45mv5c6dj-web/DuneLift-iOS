@@ -60,7 +60,7 @@ struct WorkoutSummaryView: View {
                         }
                         .buttonStyle(DuneSecondaryButton())
                         .disabled(saved)
-                        ShareCardButton(title: "Картинка", card: WorkoutShareCard(summary: summary, unit: unit))
+                        ShareCardButton(title: "Картинка", key: r, card: WorkoutShareCard(summary: summary, unit: unit))
                             .buttonStyle(DuneSecondaryButton())
                     }
                 }
@@ -134,7 +134,7 @@ struct PRShareSheet: View {
             ScrollView {
                 VStack(spacing: 18) {
                     card.clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    ShareCardButton(title: "Поделиться", card: card).buttonStyle(DunePrimaryButton()).frame(maxWidth: 360)
+                    ShareCardButton(title: "Поделиться", key: pr, card: card).buttonStyle(DunePrimaryButton()).frame(maxWidth: 360)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)

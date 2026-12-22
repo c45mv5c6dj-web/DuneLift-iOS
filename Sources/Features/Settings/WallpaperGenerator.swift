@@ -89,11 +89,9 @@ struct WallpaperGeneratorView: View {
                     slider("Размер", $style.sunSize, 0.2...0.7)
                 }
                 .duneCard()
-                Button { file = CardRenderer.file(render(size), name: style.calm ? "Dune-Home" : "Dune-Lock") } label: {
-                    Label("Сохранить или отправить", systemImage: "square.and.arrow.up")
-                }
-                .buttonStyle(DunePrimaryButton())
-                Text("Картинка подогнана под экран этого iPhone. Сохраните её в Файлы или отправьте себе, затем откройте и поставьте на обои.")
+                ShareFileLink(title: "Сохранить или отправить", file: file)
+                    .buttonStyle(DunePrimaryButton())
+                Text("Картинка подогнана под экран этого iPhone. В меню выберите «Сохранить изображение», затем поставьте обои в приложении Фото.")
                     .font(.footnote).foregroundStyle(Theme.textSecondary)
             }
             .padding(Theme.gutter)
@@ -105,7 +103,12 @@ struct WallpaperGeneratorView: View {
             style.night = scheme == .dark
             style.accent = settings.data.accent
         }
-        .duneSheet(item: $file) { ShareSheet(url: $0.url) }
+        .task(id: style) {
+            // Полный размер рисуется после паузы, а не на каждый шаг ползунка.
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            file = CardRenderer.file(render(size), name: style.calm ? "Dune-Home" : "Dune-Lock")
+        }
     }
 
     private func render(_ size: CGSize) -> UIImage? {
