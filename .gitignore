@@ -1,0 +1,8 @@
+DuneLift.xcodeproj/
+build/
+Payload/
+*.ipa
+.DS_Store
+xcuserdata/
+.venv/
+__pycache__/
