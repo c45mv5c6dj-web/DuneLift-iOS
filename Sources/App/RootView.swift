@@ -50,6 +50,7 @@ struct RootView: View {
             showStoreAlert = storeFailed
             session.restore()
             await session.reindex()
+            session.purgeOrphans()
         }
         .onChange(of: phase) { _, new in
             if new == .active { session.rest.refresh() } else { session.save() }

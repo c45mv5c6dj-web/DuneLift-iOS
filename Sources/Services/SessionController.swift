@@ -78,31 +78,63 @@ final class SessionController {
     }
     func invalidateLibrary() { cache = [:] }
 
-    // MARK: Массовые операции в фоне
-
-    func loadDemo() async { await background { DemoData.install($0) } }
-    func removeDemo() async { await background { DemoData.remove($0) } }
-    func wipeJournal() async {
-        if active != nil { rest.stop(); active = nil }
-        await background { DemoData.wipeJournal($0) }
+    /// Удаляет модели, когда экран уже убрал их строки: чтение удалённой модели из анимации списка завершает приложение.
+    private func retire(_ models: [any PersistentModel]) {
+        guard !models.isEmpty else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(800))
+            for m in models { context.delete(m) }
+            save()
+        }
     }
 
-    func importBackup(_ backup: Backup, replacing: Bool) async throws {
-        save()
-        if replacing, active != nil { rest.stop(); active = nil }
+    /// Удаление записи из списка на @Query: список обновляется сразу, на диск изменение уходит после анимации.
+    func delete(_ model: any PersistentModel) {
+        context.delete(model)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(800))
+            save()
+        }
+    }
+
+    /// Подходы и упражнения без родителя остаются, только если приложение закрыли между отвязкой и удалением.
+    func purgeOrphans() {
         let container = container
-        try await Task.detached(priority: .userInitiated) {
-            try backup.apply(to: ModelContext(container), replacing: replacing)
-        }.value
-        if replacing, let s = backup.settings { settings.data = s }
-        invalidateLibrary()
+        Task.detached(priority: .background) {
+            let c = ModelContext(container)
+            for s in (try? c.fetch(FetchDescriptor<SetEntry>())) ?? [] where s.exercise == nil { c.delete(s) }
+            for e in (try? c.fetch(FetchDescriptor<WorkoutExercise>())) ?? [] where e.workout == nil { c.delete(e) }
+            for i in (try? c.fetch(FetchDescriptor<TemplateItem>())) ?? [] where i.day == nil { c.delete(i) }
+            if c.hasChanges { try? c.save() }
+        }
+    }
+
+    // MARK: Массовые операции
+    // Выполняются в главном контексте: @Query на открытых экранах не переживает удаление из чужого контекста.
+
+    func loadDemo() async { await bulk { DemoData.install($0) } }
+    func removeDemo() async { await bulk { DemoData.remove($0) } }
+    func wipeJournal() async {
+        if active != nil { rest.stop(); active = nil }
+        await bulk { DemoData.wipeJournal($0) }
+    }
+
+    private func bulk(_ work: (ModelContext) -> Void) async {
+        // Даём индикатору появиться до работы на главном потоке.
+        try? await Task.sleep(for: .milliseconds(80))
+        save()
+        work(context)
         await reindex()
     }
 
-    private func background(_ work: @escaping @Sendable (ModelContext) -> Void) async {
+    func importBackup(_ backup: Backup, replacing: Bool) async throws {
+        try? await Task.sleep(for: .milliseconds(80))
         save()
-        let container = container
-        await Task.detached(priority: .userInitiated) { work(ModelContext(container)) }.value
+        if replacing, active != nil { rest.stop(); active = nil }
+        invalidateLibrary()
+        try backup.apply(to: context, replacing: replacing)
+        invalidateLibrary()
+        if replacing, let s = backup.settings { settings.data = s }
         await reindex()
     }
 
@@ -188,9 +220,9 @@ final class SessionController {
 
     func remove(_ we: WorkoutExercise, from w: Workout) {
         w.exercises.removeAll { $0.uid == we.uid }
-        context.delete(we)
         normalize(w)
         save()
+        retire([we])
     }
 
     func move(_ we: WorkoutExercise, by delta: Int, in w: Workout) {
@@ -275,9 +307,9 @@ final class SessionController {
 
     func delete(_ s: SetEntry, from we: WorkoutExercise) {
         we.sets.removeAll { $0.uid == s.uid }
-        context.delete(s)
         for (n, e) in we.orderedSets.enumerated() where e.order != n { e.order = n }
         save()
+        retire([s])
     }
 
     func fillFromLast(_ we: WorkoutExercise, in w: Workout) {
@@ -302,10 +334,9 @@ final class SessionController {
     /// Разминка 40 % × 8, 60 % × 5, 80 % × 2 от первого рабочего веса с округлением к доступным блинам.
     func generateWarmup(_ we: WorkoutExercise) {
         guard let work = we.orderedSets.first(where: { $0.kind.isWorking })?.weight, work > 0 else { return }
-        for s in we.orderedSets where s.kind == .warmup && !s.isCompleted {
-            we.sets.removeAll { $0.uid == s.uid }
-            context.delete(s)
-        }
+        let stale = we.orderedSets.filter { $0.kind == .warmup && !$0.isCompleted }
+        we.sets.removeAll { s in stale.contains { $0.uid == s.uid } }
+        retire(stale)
         let isBar = exercise(we.exerciseID)?.equipment == .barbell
         let plan = Warmup.plan(workKg: work, settings: settings.data, barbell: isBar)
         let done = we.orderedSets.filter { $0.kind == .warmup }
@@ -394,17 +425,19 @@ final class SessionController {
     }
 
     private func dropUnfinished(_ w: Workout) {
+        var gone: [any PersistentModel] = []
         for e in w.exercises {
-            for s in e.sets where !s.isCompleted {
-                e.sets.removeAll { $0.uid == s.uid }
-                context.delete(s)
-            }
+            let open = e.sets.filter { !$0.isCompleted }
+            guard !open.isEmpty else { continue }
+            e.sets.removeAll { !$0.isCompleted }
+            gone += open as [any PersistentModel]
         }
-        for e in w.exercises where e.sets.isEmpty {
-            w.exercises.removeAll { $0.uid == e.uid }
-            context.delete(e)
-        }
+        let empty = w.exercises.filter(\.sets.isEmpty)
+        w.exercises.removeAll(where: \.sets.isEmpty)
+        gone += empty as [any PersistentModel]
         normalize(w)
+        save()
+        retire(gone)
     }
 
     func closeSummary() {

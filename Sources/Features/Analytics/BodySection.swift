@@ -236,7 +236,7 @@ private struct MeasuresCard: View {
                 .frame(minHeight: 44)
                 .contextMenu {
                     if let last = list.last {
-                        Button(role: .destructive) { session.context.delete(last); session.save() } label: { Label("Удалить последний замер", systemImage: "trash") }
+                        Button(role: .destructive) { session.delete(last) } label: { Label("Удалить последний замер", systemImage: "trash") }
                     }
                 }
             }

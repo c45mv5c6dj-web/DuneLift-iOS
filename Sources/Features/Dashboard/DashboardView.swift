@@ -138,7 +138,7 @@ struct StartCard: View {
             } else {
                 if let next {
                     title("Следующая по программе", next.name)
-                    Text(details(next)).font(.subheadline).monospacedDigit().foregroundStyle(Theme.textSecondary)
+                    Text(details(next)).font(.subheadline).monospacedDigit().foregroundStyle(Theme.textSecondary).lineLimit(1).minimumScaleFactor(0.8)
                     Button { session.start(day: next) } label: { Label("Начать тренировку", systemImage: "play.fill") }
                         .buttonStyle(DunePrimaryButton())
                 } else {

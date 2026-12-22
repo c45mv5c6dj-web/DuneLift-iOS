@@ -81,7 +81,7 @@ private struct ProgramsList: View {
         }
         .confirmationDialog("Удалить программу «\(deleting?.name ?? "")»?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Удалить", role: .destructive) {
-                if let p = deleting { session.context.delete(p); session.save() }
+                if let p = deleting { session.delete(p) }
                 deleting = nil
             }
         } message: { Text("Записанные тренировки останутся в истории.") }
@@ -295,7 +295,7 @@ private struct TemplatesList: View {
                                     copy.save(session.context, program: nil, order: 0)
                                     session.save()
                                 } label: { Label("Дублировать", systemImage: "plus.square.on.square") }
-                                Button(role: .destructive) { session.context.delete(d); session.save() } label: { Label("Удалить", systemImage: "trash") }
+                                Button(role: .destructive) { session.delete(d) } label: { Label("Удалить", systemImage: "trash") }
                             } label: { MenuDots() }.duneMenu()
                         }
                         Button { session.start(day: d) } label: { Label("Начать", systemImage: "play.fill") }
